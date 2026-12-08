@@ -120,3 +120,24 @@ python3 build_data.py --gtfs inputs/gtfs --geonames inputs/IE_NI.txt --out out -
 ```
 
 y sirve `/var/www/bustrain/bus.json.gz` por HTTPS.
+
+## Comprobación de enlaces (links.json)
+
+El mismo flujo, cada día, ejecuta `check_links.py` y publica `links.json` en la
+rama `feed` junto a `bus.json.gz`:
+
+| Paso | Qué hace |
+|---|---|
+| Catálogo | 21 operadores, Trainline y 3 fuentes de datos |
+| Petición | HEAD primero; GET si el servidor rechaza HEAD |
+| Estados | 2xx/3xx `ok` · 403/429/503 `blocked` · 404/410 o red `broken` |
+| Estaciones | Valida las 258 de Trainline contra su catálogo abierto |
+| Salida | `links.json` con estado, código y fechas |
+
+Los tres trabajos (`bus`, `links`, `publish`) publican en **un solo commit**: si
+la descarga de GTFS falla, se conserva el `bus.json.gz` anterior y se actualizan
+igual los enlaces; si falla la comprobación, se conserva el `links.json` previo.
+
+Ficheros nuevos respecto a la versión anterior: `check_links.py`,
+`tl_stations.json` y `.github/workflows/update-feed.yml` (sustituye a
+`update-bus.yml`, que hay que borrar del repositorio).
