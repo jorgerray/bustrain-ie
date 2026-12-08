@@ -141,3 +141,19 @@ igual los enlaces; si falla la comprobación, se conserva el `links.json` previo
 Ficheros nuevos respecto a la versión anterior: `check_links.py`,
 `tl_stations.json` y `.github/workflows/update-feed.yml` (sustituye a
 `update-bus.yml`, que hay que borrar del repositorio).
+
+## Clave de las alertas (NTA_API_KEY)
+
+La API GTFS-RT de la NTA pide una clave personal y gratuita:
+
+1. `developer.nationaltransport.ie` → **Sign up** y confirma el correo.
+2. **Products** → abre el producto de GTFS-Realtime → **Subscribe** (ponle un nombre, p. ej. `bustrain-ie`).
+3. Espera **15 minutos**: el portal avisa de que la suscripción tarda en activarse.
+4. **Profile** → copia la **Primary key**.
+
+En el repositorio: **Settings → Secrets and variables → Actions → New repository secret**, nombre
+`NTA_API_KEY`.
+
+La clave se envía en la cabecera `x-api-key`. Producción es `api.nationaltransport.ie`; si tu
+suscripción es la de pruebas (la que muestra `apiuat` en el portal), crea además una **variable**
+`NTA_BASE` con `https://apiuat.nationaltransport.ie`.

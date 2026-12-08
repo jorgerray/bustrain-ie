@@ -10,7 +10,10 @@ Uso:
 """
 import argparse, json, os, sys, urllib.request, datetime, gzip
 
-NTA = "https://api.nationaltransport.ie/gtfsr/v2/Alerts?format=json"
+# Produccion por defecto. Si tu suscripcion es la de pruebas, define
+# NTA_BASE=https://apiuat.nationaltransport.ie
+BASE = os.environ.get("NTA_BASE", "https://api.nationaltransport.ie").rstrip("/")
+NTA = BASE + "/gtfsr/v2/Alerts?format=json"
 MAX = 8
 
 
@@ -64,6 +67,15 @@ def main():
                             "effect": (al.get("effect") or "").lower()})
             data.update(status="ok", alerts=out[:MAX], count=len(out))
             print("alertas:", len(out))
+        except urllib.error.HTTPError as e:
+            if e.code in (401, 403):
+                data.update(status="unauthorized",
+                            error="La clave NTA_API_KEY no es válida o la suscripción no está activa.")
+                print("aviso: clave rechazada (HTTP %s). Revisa la suscripción en "
+                      "developer.nationaltransport.ie." % e.code, file=sys.stderr)
+            else:
+                data.update(status="error", error="HTTP %s" % e.code)
+                print("aviso: HTTP %s" % e.code, file=sys.stderr)
         except Exception as e:
             data.update(status="error", error=str(e)[:160])
             print("aviso: no se pudieron leer las alertas:", e, file=sys.stderr)
