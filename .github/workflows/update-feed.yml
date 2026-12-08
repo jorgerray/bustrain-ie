@@ -1,1 +1,127 @@
+name: Update feed and check links
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+permissions:
+  contents: write
+concurrency:
+  group: feed
+  cancel-in-progress: false
+jobs:
+  bus:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Download inputs (TFI, Translink, GeoNames)
+        run: python3 fetch_inputs.py --out inputs
+      - name: Build bus.json.gz
+        run: |
+          python3 build_data.py --gtfs inputs/gtfs --geonames inputs/IE_NI.txt \
+            --out out --busfeed feed-out
+          ls -la feed-out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bus
+          path: feed-out/bus.json.gz
+          if-no-files-found: error
+
+  links:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Check deep links
+        run: |
+          mkdir -p out
+          python3 check_links.py --stations tl_stations.json --out out/links.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: links
+          path: out/links.json
+          if-no-files-found: warn
+
+  alerts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Read service alerts
+        env:
+          NTA_API_KEY: ${{ secrets.NTA_API_KEY }}
+        run: python3 alerts.py --out out
+      - uses: actions/upload-artifact@v4
+        with:
+          name: alerts
+          path: out/alerts.json
+
+  publish:
+    needs: [bus, links, alerts]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Recover previous feed
+        run: |
+          mkdir -p prev
+          git fetch origin feed --depth=1 2>/dev/null || true
+          git show origin/feed:bus.json.gz > prev/bus.json.gz 2>/dev/null || true
+          git show origin/feed:links.json > prev/links.json 2>/dev/null || true
+          git show origin/feed:alerts.json > prev/alerts.json 2>/dev/null || true
+          git show origin/feed:VERSION > prev/VERSION 2>/dev/null || true
+          ls -la prev
+      - uses: actions/download-artifact@v4
+        with:
+          name: bus
+          path: new
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: links
+          path: new
+        continue-on-error: true
+      - uses: actions/download-artifact@v4
+        with:
+          name: alerts
+          path: new
+        continue-on-error: true
+      - name: Publish to the feed branch
+        run: |
+          set -euo pipefail
+          git config user.name  "bustrain-bot"
+          git config user.email "actions@users.noreply.github.com"
+          git checkout --orphan feed-tmp
+          git rm -rf --cached . > /dev/null
+          # Bus: el nuevo si existe; si no, el anterior.
+          if [ -f new/bus.json.gz ]; then cp new/bus.json.gz bus.json.gz
+          elif [ -f prev/bus.json.gz ]; then cp prev/bus.json.gz bus.json.gz; fi
+          if [ -f bus.json.gz ]; then
+            BUILT=$(python3 -c "import gzip,json;print(json.loads(gzip.decompress(open('bus.json.gz','rb').read()))['meta']['built'])")
+            printf '%s\n' "$BUILT" > VERSION
+          fi
+          # Alertas: el nuevo si existe; si no, el anterior.
+          if [ -f new/alerts.json ]; then cp new/alerts.json alerts.json
+          elif [ -f prev/alerts.json ]; then cp prev/alerts.json alerts.json; fi
+          # Enlaces: el nuevo si existe; si no, el anterior.
+          if [ -f new/links.json ]; then cp new/links.json links.json
+          elif [ -f prev/links.json ]; then cp prev/links.json links.json; fi
+          ls -la
+          # Solo el paquete: nunca los scripts ni las carpetas de trabajo.
+          for f in bus.json.gz VERSION links.json alerts.json; do
+            [ -f "$f" ] && git add "$f"
+          done
+          git commit -m "Feed $(cat VERSION 2>/dev/null || echo -) + links $(date -u +%F)" || echo "sin cambios"
+          git branch -M feed
+          git push -f origin feed
 
