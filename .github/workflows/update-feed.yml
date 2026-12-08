@@ -59,12 +59,12 @@ jobs:
       - name: Read service alerts
         env:
           NTA_API_KEY: ${{ secrets.NTA_API_KEY }}
+          NTA_BASE: ${{ vars.NTA_BASE }}
         run: python3 alerts.py --out out
       - uses: actions/upload-artifact@v4
         with:
           name: alerts
           path: out/alerts.json
-
   publish:
     needs: [bus, links, alerts]
     if: always()
@@ -124,4 +124,3 @@ jobs:
           git commit -m "Feed $(cat VERSION 2>/dev/null || echo -) + links $(date -u +%F)" || echo "sin cambios"
           git branch -M feed
           git push -f origin feed
-
